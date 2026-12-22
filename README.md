@@ -36,12 +36,12 @@ On Windows, don't add `--reload`: uvicorn then uses an event loop that can't sta
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/queries \
   -H "Content-Type: application/json" \
-  -d '{"source": "gemini", "prompt": "What is the capital of France?"}'
+  -d '{"source": "gemini", "prompt": "What is the latest stable Python version? Answer in one sentence and link your sources."}'
 ```
 
 In PowerShell:
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/v1/queries -Method Post -ContentType "application/json" -Body '{"source":"gemini","prompt":"What is the capital of France?"}' | ConvertTo-Json -Depth 5
+Invoke-RestMethod http://127.0.0.1:8000/v1/queries -Method Post -ContentType "application/json" -Body '{"source":"gemini","prompt":"What is the latest stable Python version? Answer in one sentence and link your sources."}' | ConvertTo-Json -Depth 5
 ```
 
 A real response:
@@ -51,14 +51,26 @@ A real response:
     {
       "source": "gemini",
       "content": {
-        "prompt": "What is the capital of France?",
-        "response_text": "The capital of France is Paris.",
-        "links": []
+        "prompt": "What is the latest stable Python version? Answer in one sentence and link your sources.",
+        "response_text": "The latest stable Python version is Python 3.15.3, released on December 8, 2026, according to Python.org and the Python Downloads page.",
+        "links": [
+          {
+            "title": "Python.org",
+            "url": "https://www.python.org/"
+          },
+          {
+            "title": "Python Downloads page",
+            "url": "https://www.python.org/downloads/"
+          }
+        ]
       },
       "status_code": 200
     }
   ],
-  "meta": { "request_id": "e6aeda97-9c2f-49f3-8f6b-c6d14dc52776", "duration_ms": 16488 }
+  "meta": {
+    "request_id": "56203aaf-bfa1-4819-9393-a2e5977b7611",
+    "duration_ms": 19628
+  }
 }
 ```
 
