@@ -1,5 +1,6 @@
 """Block and error detection tests: the real scraper code reads a fake response from Gemini."""
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
@@ -57,16 +58,20 @@ def test_block_is_recognised(status, url, text, expected_code):
     assert caught.value.code == expected_code
 
 
-def test_empty_answer_is_an_error(monkeypatch):
-    class EmptyAnswerPage:
+@pytest.mark.parametrize("answer", [
+    "",
+    "I seem to be encountering an error. Can I try something else for you?",  # Gemini's own error
+])
+def test_bad_answer_is_an_error(monkeypatch, answer):
+    class BadAnswerPage:
         async def send_prompt(self, prompt):
             pass
 
         async def wait_for_answer(self):
-            return ""
+            return answer
 
     async def fake_detect_page(page):
-        return EmptyAnswerPage()
+        return BadAnswerPage()
 
     monkeypatch.setattr(scraper, "detect_page", fake_detect_page)
 
@@ -74,6 +79,39 @@ def test_empty_answer_is_an_error(monkeypatch):
         asyncio.run(get_answer(FakeContext(FakePage(200, GEMINI, "")), "Hi"))
 
     assert caught.value.code == "TARGET_ERROR"
+
+
+def test_refused_chat_request_is_the_reported_cause(monkeypatch):
+    """The page loads fine, but the chat server answers 429 after the prompt is sent."""
+
+    class FakeSession:
+        """Stands in for both the browser and its context."""
+
+        def is_connected(self):
+            return True
+
+        async def new_context(self, **options):
+            return self
+
+        def on(self, event, handler):
+            self.report_response = handler  # ask() passes in its remember_chat_status function
+
+        async def close(self):
+            pass
+
+    async def fake_get_answer(context, prompt):
+        # The chat server refuses, and all the page shows is a missing answer.
+        context.report_response(SimpleNamespace(url=f"https://{scraper.CHAT_HOST}/v1/chat", status=429))
+        raise ApiError("TARGET_TIMEOUT", "no answer")
+
+    monkeypatch.setattr(scraper, "get_answer", fake_get_answer)
+    gemini = scraper.GeminiScraper()
+    gemini.browser = FakeSession()
+
+    with pytest.raises(ApiError) as caught:
+        asyncio.run(gemini.ask("Hi"))
+
+    assert caught.value.code == "TARGET_RATE_LIMITED"  # the real cause, not TARGET_TIMEOUT
 
 
 @pytest.mark.parametrize("name", ["ERR_CONNECTION_RESET", "ERR_CONNECTION_TIMED_OUT", "ERR_NETWORK_CHANGED"])
