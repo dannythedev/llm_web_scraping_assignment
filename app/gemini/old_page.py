@@ -9,6 +9,8 @@ QUIET_SECONDS = 2.0
 class OldGeminiPage(BaseGeminiPage):
     PROMPT_BOX = "rich-textarea .ql-editor"
     ANSWER = "message-content"
+    # Source labels such as "Python.org", and the block with follow-up suggestions.
+    NOT_ANSWER = "sources-carousel-inline, [hide-from-message-actions]"
     STOP_BUTTON = 'button[aria-label="Stop response"]'
 
     async def wait_until_finished(self):

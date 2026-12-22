@@ -13,6 +13,7 @@ class BaseGeminiPage:
     # Each design fills in its own selectors.
     PROMPT_BOX = None
     ANSWER = None
+    NOT_ANSWER = None  # buttons and labels that Gemini places inside the answer
     # Both designs give the send button the same label.
     SEND_BUTTON = 'button[aria-label="Send message"]'
 
@@ -41,6 +42,10 @@ class BaseGeminiPage:
         """Return the finished answer text."""
         await self.wait_for_answer_to_start()
         await self.wait_until_finished()
+        # Remove the buttons and labels from our copy of the page, so their words don't end up in the answer.
+        await self.answer.locator(self.NOT_ANSWER).evaluate_all(
+            "elements => elements.forEach(element => element.remove())"
+        )
         return (await self.answer.inner_text()).strip()
 
     async def wait_for_answer_to_start(self):
