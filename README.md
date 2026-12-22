@@ -5,6 +5,8 @@ It opens the real page in a hidden browser, types the prompt, waits for the answ
 
 **Status:** Gemini works. ChatGPT, the bonus target, is not implemented and returns a clear error.
 
+**Bonus items done:** limit on simultaneous requests, proxy and country plug-in point. See [Bonus](#bonus).
+
 ## Setup
 
 You need Python 3.11 or later. I developed and tested it with Python 3.14 on Windows. Run everything from the project root.
@@ -91,6 +93,27 @@ python -m pytest
 
 The tests need no browser and no network. They cover bad requests, a blocked target, retries, the time limit, the limit on simultaneous requests, and block detection with fake Gemini responses.
 
+## Bonus
+
+### Limit on simultaneous requests
+
+At most 3 attempts run at once. Other requests wait for a free place, and that wait counts towards their 90 s. So ten simultaneous calls open one browser and at most 3 Gemini pages, but the last ones can time out if Gemini is slow.
+
+### Where a proxy or country would plug in
+
+The service uses no proxy today. Both places are in `app/gemini/scraper.py`:
+
+- **One proxy for all requests:** in `launch_browser()`, the only place with browser settings.
+  ```python
+  chromium.launch(headless=True, proxy={"server": "http://proxy.example:8080"})
+  ```
+- **A country per request:** in `ask()`, where each attempt opens its own session. All requests share one browser, so the country has to be chosen here. A new request field, such as `geo_location: "US"`, would pick the proxy.
+  ```python
+  browser.new_context(locale="en-US", proxy={"server": "http://us.proxy.example:8080"})
+  ```
+
+I have not tested either one, because I have no proxy.
+
 ## How it works
 
 | File | Job |
@@ -103,8 +126,6 @@ The tests need no browser and no network. They cover bad requests, a blocked tar
 | `app/gemini/old_page.py`, `new_page.py` | What differs between the two designs |
 
 All requests share one browser. Each attempt gets its own fresh session, like a new private window: no cookies, no history, signed out.
-
-At most 3 attempts run at once. Other requests wait for a free place, and that wait counts towards their 90 s. So ten simultaneous calls open one browser and at most 3 Gemini pages, but the last ones can time out if Gemini is slow.
 
 ## Choices
 
@@ -163,7 +184,6 @@ The checks for block pages and refused requests are based on known behaviour and
 - **Plain text only:** tables and code blocks are untested, and image captions can appear in the text.
 
 **What I would do next**
-1. **Add a proxy.** It would go into `launch_browser()` in `app/gemini/scraper.py`, the only place with browser settings. A `geo_location` field could choose the proxy's country.
-2. **Add a Dockerfile.**
-3. **Return more data,** such as markdown, links and the model name.
-4. **Add ChatGPT** as a second scraper, chosen by `source`.
+1. **BONUS: Add a Dockerfile.**
+2. **BONUS: Return more data,** such as markdown, links and the model name.
+3. **BONUS: Add ChatGPT** as a second scraper, chosen by `source`.
