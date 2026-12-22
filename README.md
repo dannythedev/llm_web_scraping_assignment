@@ -7,7 +7,7 @@ It opens the real page in a hidden browser, types the prompt, waits for the answ
 
 ## Setup
 
-I developed and tested it with Python 3.14 on Windows. Run everything from the project root.
+You need Python 3.11 or later. I developed and tested it with Python 3.14 on Windows. Run everything from the project root.
 
 **Windows (PowerShell)**
 ```powershell
@@ -77,7 +77,7 @@ Expect roughly 15 seconds for a short answer, and longer if an attempt has to be
 | `TARGET_BLOCKED` | 502 | yes | HTTP 403, Google's block page, or a "verify you are human" page |
 | `TARGET_RATE_LIMITED` | 429 | yes | Gemini answered with HTTP 429 |
 | `TARGET_TIMEOUT` | 504 | yes | Gemini was too slow or never answered |
-| `TARGET_ERROR` | 502 | yes | Gemini failed: a 5xx, a dropped connection, a prompt it did not accept, or its own error message |
+| `TARGET_ERROR` | 502 | yes | Gemini failed: a 5xx, a failed connection, a prompt it did not accept, an empty answer, or its own error message |
 | `TARGET_CHANGED` | 502 | no | The page loaded, but its design is one the service does not know |
 | `INTERNAL_ERROR` | 500 | no | An unexpected error in the service or its browser |
 

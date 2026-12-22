@@ -1,10 +1,12 @@
-"""Block detection tests: the real scraper code reads a fake response from Gemini."""
+"""Block and error detection tests: the real scraper code reads a fake response from Gemini."""
 import asyncio
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from app.errors import ApiError
-from app.gemini.scraper import get_answer
+from app.gemini import scraper
+from app.gemini.scraper import explain_playwright_error, get_answer
 
 GEMINI = "https://gemini.google.com/app"
 
@@ -53,3 +55,30 @@ def test_block_is_recognised(status, url, text, expected_code):
         asyncio.run(get_answer(context, "Hi"))
 
     assert caught.value.code == expected_code
+
+
+def test_empty_answer_is_an_error(monkeypatch):
+    class EmptyAnswerPage:
+        async def send_prompt(self, prompt):
+            pass
+
+        async def wait_for_answer(self):
+            return ""
+
+    async def fake_detect_page(page):
+        return EmptyAnswerPage()
+
+    monkeypatch.setattr(scraper, "detect_page", fake_detect_page)
+
+    with pytest.raises(ApiError) as caught:
+        asyncio.run(get_answer(FakeContext(FakePage(200, GEMINI, "")), "Hi"))
+
+    assert caught.value.code == "TARGET_ERROR"
+
+
+@pytest.mark.parametrize("name", ["ERR_CONNECTION_RESET", "ERR_CONNECTION_TIMED_OUT", "ERR_NETWORK_CHANGED"])
+def test_connection_failure_can_be_retried(name):
+    error = explain_playwright_error(PlaywrightError(f"Page.goto: net::{name} at {GEMINI}"))
+
+    assert error.code == "TARGET_ERROR"
+    assert error.retryable

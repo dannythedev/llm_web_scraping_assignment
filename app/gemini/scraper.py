@@ -21,8 +21,15 @@ PROMPT_BOX_TIMEOUT_MS = 20_000
 BLOCK_TEXTS = ("unusual traffic", "verify you are human")
 # Gemini shows its own failures as if they were normal answers. Add other wordings here if we meet them.
 GEMINI_ERROR_ANSWERS = ("I seem to be encountering an error. Can I try something else for you?",)
-# Browser network errors that mean the other side dropped the connection.
-RESET_ERRORS = ("ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED")
+# Browser network errors that are usually temporary, so trying again can help.
+# "ERR_CONNECTION_" matches a whole family: reset, closed, refused, timed out and so on.
+CONNECTION_ERRORS = (
+    "ERR_CONNECTION_",
+    "ERR_TIMED_OUT",
+    "ERR_NETWORK_CHANGED",
+    "ERR_EMPTY_RESPONSE",
+    "ERR_HTTP2_PROTOCOL_ERROR",
+)
 
 
 class GeminiScraper:
@@ -91,6 +98,8 @@ async def get_answer(context, prompt):
     await gemini_page.send_prompt(prompt)
     answer = await gemini_page.wait_for_answer()
 
+    if not answer:
+        raise ApiError("TARGET_ERROR", "Gemini finished, but its answer was empty.")
     if answer in GEMINI_ERROR_ANSWERS:
         raise ApiError("TARGET_ERROR", "Gemini replied with its own error message.")
     return answer
@@ -137,7 +146,7 @@ def explain_playwright_error(error):
     """Translate a browser error into one of our error codes."""
     if isinstance(error, PlaywrightTimeout):
         return ApiError("TARGET_TIMEOUT", "Gemini took too long to respond.")
-    if any(name in error.message for name in RESET_ERRORS):
-        return ApiError("TARGET_ERROR", "Gemini closed the connection.")
+    if any(name in error.message for name in CONNECTION_ERRORS):
+        return ApiError("TARGET_ERROR", "The connection to Gemini failed.")
     # The first line holds the cause; the rest is Playwright's call log.
     return ApiError("INTERNAL_ERROR", f"Browser error: {error.message.splitlines()[0]}")

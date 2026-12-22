@@ -79,6 +79,22 @@ def test_temporary_error_is_retried_until_it_succeeds():
     assert scraper.calls == 2
 
 
+def test_wait_grows_after_each_failed_attempt(monkeypatch):
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)  # write the wait down instead of really waiting
+
+    monkeypatch.setattr(retry, "FIRST_WAIT_SECONDS", 1.0)  # undo the 0 set by no_waiting
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    scraper = FakeScraper([ApiError("TARGET_BLOCKED", "blocked")] * 3)
+
+    with pytest.raises(ApiError):
+        asyncio.run(retry.run_with_retries(scraper.ask, "Hi"))
+
+    assert waits == [1.0, 2.0]
+
+
 def test_permanent_error_is_not_retried():
     scraper = FakeScraper([ApiError("TARGET_CHANGED", "unknown design")])
     response = send_query(scraper, {"source": "gemini", "prompt": "Hi"})
