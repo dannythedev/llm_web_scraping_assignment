@@ -5,7 +5,7 @@ It opens the real page in a hidden browser, types the prompt, waits for the answ
 
 **Status:** Gemini works. ChatGPT, the bonus target, is not implemented and returns a clear error.
 
-**Bonus items done:** limit on simultaneous requests, proxy and country plug-in point. See [Bonus](#bonus).
+**Bonus items done:** limit on simultaneous requests, proxy and country plug-in point, links from the answer. See [Bonus](#bonus).
 
 ## Setup
 
@@ -52,7 +52,8 @@ A real response:
       "source": "gemini",
       "content": {
         "prompt": "What is the capital of France?",
-        "response_text": "The capital of France is Paris."
+        "response_text": "The capital of France is Paris.",
+        "links": []
       },
       "status_code": 200
     }
@@ -114,6 +115,17 @@ The service uses no proxy today. Both places are in `app/gemini/scraper.py`:
 
 I have not tested either one, because I have no proxy.
 
+### Links from the answer
+
+`content.links` lists every link in the answer, with its title and address. It is empty when the answer has none.
+```json
+"links": [
+  { "title": "Python Source Releases (python.org)", "url": "https://www.python.org/downloads/source/" }
+]
+```
+
+Gemini also puts small source buttons next to some sentences. Those are buttons, not links, so they are not in the list.
+
 ## How it works
 
 | File | Job |
@@ -154,7 +166,7 @@ I first asked a question by hand in a private window, signed out, with DevTools 
 4. **Gemini returned its own error as an answer.** The reply was "I seem to be encountering an error. Can I try something else for you?", and the page marked it as a normal finished answer. I found nothing in the page that separates the two, so the service recognises the sentence itself and returns `TARGET_ERROR`.
 5. **The chat address changed.** By hand I saw `/v1/executeGraphqlStream`; in Playwright it was `/v1/processSession` on the same host. The service watches the host, not the path, for 403, 429 and 5xx.
 6. **Long answers could have been cut short.** On the old design, I treated an answer as finished when its text stopped changing for 2 s. While reviewing the code I saw that a longer pause would cut it off. The service now first waits for the "Stop response" button to disappear.
-7. **Button labels leaked into the answer.** A long answer ended with `prompt_suggestion` and `Yes`, from a suggestion button placed inside it. Gemini marks those blocks with `data-hide-from-message-actions`, so the service removes them before reading the text.
+7. **Button labels leaked into the answer.** A long answer ended with `prompt_suggestion` and `Yes`, from a suggestion button placed inside it. Gemini marks those blocks with `data-hide-from-message-actions`, so the service removes them before reading the text. Later I asked for a code block and for sources, and found more: icon names such as `content_copy` on code blocks (new design), and source labels and suggestions (old design). Each page class now lists the elements that are not part of the answer, and the service removes them all.
 
 ### Blocks I met
 
@@ -181,9 +193,9 @@ The checks for block pages and refused requests are based on known behaviour and
 - **Long answers on the old design:** I have confirmed a long answer on the new design, but not yet on the old one.
 - **Error wording:** Gemini's own error is recognised by one exact sentence. Other wordings would get through until they are added to the list.
 - **EU visitors:** Google may show a cookie consent page first. I never saw one, and the service would report it as `TARGET_CHANGED`.
-- **Plain text only:** tables and code blocks are untested, and image captions can appear in the text.
+- **Plain text only:** a table arrives as text with tabs between the columns, and a code block loses its formatting marks. I checked one table (old design) and one code block (new design). Image captions can appear in the text.
 
 **What I would do next**
 1. **BONUS: Add a Dockerfile.**
-2. **BONUS: Return more data,** such as markdown, links and the model name.
+2. **BONUS: Return more data,** such as markdown and the model name.
 3. **BONUS: Add ChatGPT** as a second scraper, chosen by `source`.

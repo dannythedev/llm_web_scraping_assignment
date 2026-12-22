@@ -48,6 +48,12 @@ class BaseGeminiPage:
         )
         return (await self.answer.inner_text()).strip()
 
+    async def read_links(self):
+        """Return the title and address of every link in the finished answer."""
+        return await self.answer.locator("a[href]").evaluate_all(
+            "links => links.map(link => ({title: link.innerText.trim(), url: link.href}))"
+        )
+
     async def wait_for_answer_to_start(self):
         """Wait for the first words. Gemini sometimes accepts a prompt and then never answers."""
         try:

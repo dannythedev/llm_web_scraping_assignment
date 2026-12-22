@@ -58,7 +58,8 @@ async def create_query(query: QueryRequest):
         "results": [
             {
                 "source": query.source,
-                "content": {"prompt": query.prompt, "response_text": answer},
+                # ** copies the scraper's fields (response_text and links) into content.
+                "content": {"prompt": query.prompt, **answer},
                 "status_code": 200,
             }
         ],

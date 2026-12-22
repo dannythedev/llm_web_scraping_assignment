@@ -12,6 +12,10 @@ from app.errors import ApiError
 from app.main import app
 
 
+# What a scraper returns for one answered question.
+ANSWER = {"response_text": "Paris.", "links": [{"title": "Paris", "url": "https://example.com/paris"}]}
+
+
 class FakeScraper:
     """Stands in for GeminiScraper. Each call to ask() uses the next outcome from the list."""
 
@@ -39,13 +43,17 @@ def send_query(scraper, body):
     return TestClient(app).post("/v1/queries", json=body)
 
 
-def test_success_returns_the_answer():
-    response = send_query(FakeScraper(["Paris."]), {"source": "gemini", "prompt": "Capital of France?"})
+def test_success_returns_the_answer_and_its_links():
+    response = send_query(FakeScraper([ANSWER]), {"source": "gemini", "prompt": "Capital of France?"})
 
     assert response.status_code == 200
     result = response.json()["results"][0]
     assert result["source"] == "gemini"
-    assert result["content"] == {"prompt": "Capital of France?", "response_text": "Paris."}
+    assert result["content"] == {
+        "prompt": "Capital of France?",
+        "response_text": "Paris.",
+        "links": [{"title": "Paris", "url": "https://example.com/paris"}],
+    }
 
 
 @pytest.mark.parametrize("body", [
@@ -72,7 +80,7 @@ def test_blocked_target_is_reported_after_the_last_attempt():
 
 
 def test_temporary_error_is_retried_until_it_succeeds():
-    scraper = FakeScraper([ApiError("TARGET_RATE_LIMITED", "slow down"), "Paris."])
+    scraper = FakeScraper([ApiError("TARGET_RATE_LIMITED", "slow down"), ANSWER])
     response = send_query(scraper, {"source": "gemini", "prompt": "Hi"})
 
     assert response.status_code == 200

@@ -58,7 +58,7 @@ class GeminiScraper:
             return self.browser
 
     async def ask(self, prompt):
-        """One attempt: open Gemini, send the prompt, return the answer text or raise ApiError."""
+        """One attempt: open Gemini, send the prompt, return the answer text and links or raise ApiError."""
         browser = await self.get_browser()
         # A fresh context is like a new private window: no cookies, signed out, separate from other requests.
         context = await browser.new_context(locale="en-US")
@@ -102,7 +102,7 @@ async def get_answer(context, prompt):
         raise ApiError("TARGET_ERROR", "Gemini finished, but its answer was empty.")
     if answer in GEMINI_ERROR_ANSWERS:
         raise ApiError("TARGET_ERROR", "Gemini replied with its own error message.")
-    return answer
+    return {"response_text": answer, "links": await gemini_page.read_links()}
 
 
 async def detect_page(page):
