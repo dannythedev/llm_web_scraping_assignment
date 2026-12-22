@@ -89,20 +89,22 @@ The service retries the retryable errors itself: up to 3 attempts, waiting 1 s a
 python -m pytest
 ```
 
-The tests need no browser and no network. They cover bad requests, a blocked target, retries, the time limit, and block detection with fake Gemini responses.
+The tests need no browser and no network. They cover bad requests, a blocked target, retries, the time limit, the limit on simultaneous requests, and block detection with fake Gemini responses.
 
 ## How it works
 
 | File | Job |
 |---|---|
 | `app/main.py` | The endpoint, request validation and JSON responses |
-| `app/retry.py` | Attempts, waits and the 90 s limit |
+| `app/retry.py` | Attempts, waits, the 90 s limit and the limit of 3 at once |
 | `app/errors.py` | Every error code, its HTTP status and whether it is retryable |
 | `app/gemini/scraper.py` | One attempt from start to finish, and block detection |
 | `app/gemini/base_page.py` | The steps both Gemini page designs share |
 | `app/gemini/old_page.py`, `new_page.py` | What differs between the two designs |
 
 All requests share one browser. Each attempt gets its own fresh session, like a new private window: no cookies, no history, signed out.
+
+At most 3 attempts run at once. Other requests wait for a free place, and that wait counts towards their 90 s. So ten simultaneous calls open one browser and at most 3 Gemini pages, but the last ones can time out if Gemini is slow.
 
 ## Choices
 
@@ -161,8 +163,7 @@ The checks for block pages and refused requests are based on known behaviour and
 - **Plain text only:** tables and code blocks are untested, and image captions can appear in the text.
 
 **What I would do next**
-1. **Limit simultaneous requests.** Ten calls already share one browser, but nothing limits how many sessions are open at once.
-2. **Add a proxy.** It would go into `launch_browser()` in `app/gemini/scraper.py`, the only place with browser settings. A `geo_location` field could choose the proxy's country.
-3. **Add a Dockerfile.**
-4. **Return more data,** such as markdown, links and the model name.
-5. **Add ChatGPT** as a second scraper, chosen by `source`.
+1. **Add a proxy.** It would go into `launch_browser()` in `app/gemini/scraper.py`, the only place with browser settings. A `geo_location` field could choose the proxy's country.
+2. **Add a Dockerfile.**
+3. **Return more data,** such as markdown, links and the model name.
+4. **Add ChatGPT** as a second scraper, chosen by `source`.

@@ -103,6 +103,27 @@ def test_permanent_error_is_not_retried():
     assert scraper.calls == 1
 
 
+def test_ten_calls_never_run_more_than_three_at_once():
+    running = 0
+    most_running = 0
+
+    async def fake_ask(prompt):
+        nonlocal running, most_running
+        running += 1
+        most_running = max(most_running, running)
+        await asyncio.sleep(0.01)  # stay busy for a moment, so the calls overlap
+        running -= 1
+        return "Paris."
+
+    async def send_ten_calls():
+        return await asyncio.gather(*[retry.run_with_retries(fake_ask, "Hi") for _ in range(10)])
+
+    answers = asyncio.run(send_ten_calls())
+
+    assert answers == ["Paris."] * 10  # the calls that had to wait were answered too
+    assert most_running == 3
+
+
 def test_slow_target_returns_a_timeout(monkeypatch):
     class SlowScraper:
         async def ask(self, prompt):

@@ -7,6 +7,10 @@ from app.errors import ApiError
 MAX_ATTEMPTS = 3
 FIRST_WAIT_SECONDS = 1.0     # doubles after every failed attempt: 1 s, then 2 s
 TOTAL_TIMEOUT_SECONDS = 90.0  # covers all attempts and waits together
+MAX_RUNNING_ATTEMPTS = 3      # for the whole service, not per request
+
+# Like a lock with 3 places: the fourth attempt waits here until a place is free.
+free_places = asyncio.Semaphore(MAX_RUNNING_ATTEMPTS)
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +22,8 @@ async def run_with_retries(ask, prompt):
         async with asyncio.timeout(TOTAL_TIMEOUT_SECONDS):
             for attempt in range(1, MAX_ATTEMPTS + 1):
                 try:
-                    return await ask(prompt)
+                    async with free_places:
+                        return await ask(prompt)
                 except ApiError as error:
                     logger.warning("Attempt %d failed: %s (%s)", attempt, error.code, error.message)
                     # Give up if trying again can't help, or if this was the last attempt.
