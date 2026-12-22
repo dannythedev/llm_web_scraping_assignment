@@ -1,8 +1,8 @@
 """The newer Gemini design, whose prompt box is a Lexical editor."""
-from app.gemini.base_page import BaseGeminiPage
+from app.base_page import BasePage
 
 
-class NewGeminiPage(BaseGeminiPage):
+class NewGeminiPage(BasePage):
     PROMPT_BOX = '[data-test-id="prompt-input"]'
     # The response section also holds the copy and menu buttons.
     # The inner data-inline-copy-host element holds only the answer text.

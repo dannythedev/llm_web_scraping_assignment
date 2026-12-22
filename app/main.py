@@ -13,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 
+from app.chatgpt.scraper import ChatGPTScraper
 from app.errors import ApiError
 from app.gemini.scraper import GeminiScraper
 from app.retry import run_with_retries
@@ -21,12 +22,13 @@ from app.retry import run_with_retries
 @asynccontextmanager
 async def lifespan(app):
     # Code before "yield" runs when the service starts, code after it when the service stops.
-    scraper = GeminiScraper()
-    await scraper.start()
-    # Maps each source to its scraper. A second target would be one more entry here.
-    app.state.scrapers = {"gemini": scraper}
+    # Maps each source to its scraper. A new site would be one more entry here.
+    app.state.scrapers = {"gemini": GeminiScraper(), "chatgpt": ChatGPTScraper()}
+    for scraper in app.state.scrapers.values():
+        await scraper.start()
     yield
-    await scraper.stop()
+    for scraper in app.state.scrapers.values():
+        await scraper.stop()
 
 
 app = FastAPI(title="LLM Web Scraping API", lifespan=lifespan)
@@ -48,10 +50,7 @@ class QueryRequest(BaseModel):
 async def create_query(query: QueryRequest):
     started = time.monotonic()
 
-    scraper = app.state.scrapers.get(query.source)
-    if scraper is None:
-        raise ApiError("SOURCE_NOT_SUPPORTED", f"Source '{query.source}' is not supported yet.")
-
+    scraper = app.state.scrapers[query.source]
     answer = await run_with_retries(scraper.ask, query.prompt)
 
     return {

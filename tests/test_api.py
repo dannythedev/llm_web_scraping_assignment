@@ -56,6 +56,15 @@ def test_success_returns_the_answer_and_its_links():
     }
 
 
+def test_source_chooses_the_scraper():
+    gemini, chatgpt = FakeScraper([]), FakeScraper([ANSWER])
+    app.state.scrapers = {"gemini": gemini, "chatgpt": chatgpt}
+    response = TestClient(app).post("/v1/queries", json={"source": "chatgpt", "prompt": "Hi"})
+
+    assert response.json()["results"][0]["source"] == "chatgpt"
+    assert (gemini.calls, chatgpt.calls) == (0, 1)
+
+
 @pytest.mark.parametrize("body", [
     {"source": "gemini", "prompt": "   "},   # empty prompt
     {"source": "gemini"},                    # missing prompt

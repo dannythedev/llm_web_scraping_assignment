@@ -1,15 +1,18 @@
-"""Block and error detection tests: the real scraper code reads a fake response from Gemini."""
+"""Block and error detection tests: the real scraper code reads a fake response from the site."""
 import asyncio
 from types import SimpleNamespace
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
+from app.base_scraper import explain_playwright_error
+from app.chatgpt.scraper import ChatGPTScraper
 from app.errors import ApiError
-from app.gemini import scraper
-from app.gemini.scraper import explain_playwright_error, get_answer
+from app.gemini.scraper import GeminiScraper
 
-GEMINI = "https://gemini.google.com/app"
+SITE = "https://site.example/"
+# Runs a test once for each site, because both use the same detection code.
+both_sites = pytest.mark.parametrize("scraper_class", [GeminiScraper, ChatGPTScraper])
 
 
 class FakePage:
@@ -38,22 +41,23 @@ class FakeContext:
         return self.page
 
 
+@both_sites
 @pytest.mark.parametrize("status, url, text, expected_code", [
-    (403, GEMINI, "", "TARGET_BLOCKED"),
-    (429, GEMINI, "", "TARGET_RATE_LIMITED"),
-    (503, GEMINI, "", "TARGET_ERROR"),
+    (403, SITE, "", "TARGET_BLOCKED"),
+    (429, SITE, "", "TARGET_RATE_LIMITED"),
+    (503, SITE, "", "TARGET_ERROR"),
     # Google's block page can use status 429, but it is a block and not a rate limit.
     (429, "https://www.google.com/sorry/index", "", "TARGET_BLOCKED"),
     # A challenge page can even arrive with status 200.
-    (200, GEMINI, "Our systems have detected unusual traffic", "TARGET_BLOCKED"),
-    (200, GEMINI, "Please verify you are human", "TARGET_BLOCKED"),
+    (200, SITE, "Our systems have detected unusual traffic", "TARGET_BLOCKED"),
+    (200, SITE, "Please verify you are human", "TARGET_BLOCKED"),
 ])
-def test_block_is_recognised(status, url, text, expected_code):
+def test_block_is_recognised(scraper_class, status, url, text, expected_code):
     context = FakeContext(FakePage(status, url, text))
 
     # get_answer is async, so asyncio.run is needed to call it from a normal test.
     with pytest.raises(ApiError) as caught:
-        asyncio.run(get_answer(context, "Hi"))
+        asyncio.run(scraper_class().get_answer(context, "Hi"))
 
     assert caught.value.code == expected_code
 
@@ -70,18 +74,20 @@ def test_bad_answer_is_an_error(monkeypatch, answer):
         async def wait_for_answer(self):
             return answer
 
-    async def fake_detect_page(page):
+    async def fake_detect_page(tab):
         return BadAnswerPage()
 
-    monkeypatch.setattr(scraper, "detect_page", fake_detect_page)
+    gemini = GeminiScraper()
+    monkeypatch.setattr(gemini, "detect_page", fake_detect_page)
 
     with pytest.raises(ApiError) as caught:
-        asyncio.run(get_answer(FakeContext(FakePage(200, GEMINI, "")), "Hi"))
+        asyncio.run(gemini.get_answer(FakeContext(FakePage(200, SITE, "")), "Hi"))
 
     assert caught.value.code == "TARGET_ERROR"
 
 
-def test_refused_chat_request_is_the_reported_cause(monkeypatch):
+@both_sites
+def test_refused_chat_request_is_the_reported_cause(monkeypatch, scraper_class):
     """The page loads fine, but the chat server answers 429 after the prompt is sent."""
 
     class FakeSession:
@@ -101,22 +107,22 @@ def test_refused_chat_request_is_the_reported_cause(monkeypatch):
 
     async def fake_get_answer(context, prompt):
         # The chat server refuses, and all the page shows is a missing answer.
-        context.report_response(SimpleNamespace(url=f"https://{scraper.CHAT_HOST}/v1/chat", status=429))
+        context.report_response(SimpleNamespace(url=scraper_class.CHAT_URL, status=429))
         raise ApiError("TARGET_TIMEOUT", "no answer")
 
+    scraper = scraper_class()
     monkeypatch.setattr(scraper, "get_answer", fake_get_answer)
-    gemini = scraper.GeminiScraper()
-    gemini.browser = FakeSession()
+    scraper.browser = FakeSession()
 
     with pytest.raises(ApiError) as caught:
-        asyncio.run(gemini.ask("Hi"))
+        asyncio.run(scraper.ask("Hi"))
 
     assert caught.value.code == "TARGET_RATE_LIMITED"  # the real cause, not TARGET_TIMEOUT
 
 
 @pytest.mark.parametrize("name", ["ERR_CONNECTION_RESET", "ERR_CONNECTION_TIMED_OUT", "ERR_NETWORK_CHANGED"])
 def test_connection_failure_can_be_retried(name):
-    error = explain_playwright_error(PlaywrightError(f"Page.goto: net::{name} at {GEMINI}"))
+    error = explain_playwright_error(PlaywrightError(f"Page.goto: net::{name} at {SITE}"))
 
     assert error.code == "TARGET_ERROR"
     assert error.retryable

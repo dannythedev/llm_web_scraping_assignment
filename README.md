@@ -1,11 +1,11 @@
 # LLM Web Scraping API
 
-A small service that sends a prompt to Gemini through its public website, signed out, and returns the answer as JSON.
-It opens the real page in a hidden browser, types the prompt, waits for the answer to finish and reads it from the page.
+A small service that sends a prompt to Gemini or ChatGPT through its public website, signed out, and returns the answer as JSON.
+It opens the real page in a browser, types the prompt, waits for the answer to finish and reads it from the page.
 
-**Status:** Gemini works. ChatGPT, the bonus target, is not implemented and returns a clear error.
+**Status:** Gemini, the required target, and ChatGPT, the bonus target, both work.
 
-**Bonus items done:** limit on simultaneous requests, proxy and country plug-in point, links from the answer. See [Bonus](#bonus).
+**Bonus items done:** limit on simultaneous requests, proxy and country plug-in point, links from the answer, ChatGPT as a second target. See [Bonus](#bonus).
 
 ## Setup
 
@@ -43,6 +43,8 @@ In PowerShell:
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/v1/queries -Method Post -ContentType "application/json" -Body '{"source":"gemini","prompt":"What is the latest stable Python version? Answer in one sentence and link your sources."}' | ConvertTo-Json -Depth 5
 ```
+
+For ChatGPT, change `source` to `chatgpt`. A browser window opens for each ChatGPT attempt; [Bonus](#chatgpt-as-a-second-target) explains why.
 
 A real response:
 ```json
@@ -88,11 +90,10 @@ Expect roughly 15 seconds for a short answer, and longer if an attempt has to be
 | Code | HTTP | Retryable | Meaning |
 |---|---|---|---|
 | `INVALID_REQUEST` | 400 | no | A field is missing, empty or has an unknown value |
-| `SOURCE_NOT_SUPPORTED` | 400 | no | `chatgpt` is a valid source, but not implemented yet |
 | `TARGET_BLOCKED` | 502 | yes | HTTP 403, Google's block page, or a "verify you are human" page |
-| `TARGET_RATE_LIMITED` | 429 | yes | Gemini answered with HTTP 429 |
-| `TARGET_TIMEOUT` | 504 | yes | Gemini was too slow or never answered |
-| `TARGET_ERROR` | 502 | yes | Gemini failed: a 5xx, a failed connection, a prompt it did not accept, an empty answer, or its own error message |
+| `TARGET_RATE_LIMITED` | 429 | yes | The site answered with HTTP 429 |
+| `TARGET_TIMEOUT` | 504 | yes | The site was too slow or never answered |
+| `TARGET_ERROR` | 502 | yes | The site failed: a 5xx, a failed connection, a prompt it did not accept, an empty answer, or its own error message |
 | `TARGET_CHANGED` | 502 | no | The page loaded, but its design is one the service does not know |
 | `INTERNAL_ERROR` | 500 | no | An unexpected error in the service or its browser |
 
@@ -104,23 +105,23 @@ The service retries the retryable errors itself: up to 3 attempts, waiting 1 s a
 python -m pytest
 ```
 
-The tests need no browser and no network. They cover bad requests, a blocked target, retries, the time limit, the limit on simultaneous requests, and block detection with fake Gemini responses.
+The tests need no browser and no network. They cover bad requests, a blocked target, retries, the time limit, the limit on simultaneous requests, and choosing the site by `source`, and block detection for both sites with fake responses.
 
 ## Bonus
 
 ### Limit on simultaneous requests
 
-At most 3 attempts run at once. Other requests wait for a free place, and that wait counts towards their 90 s. So ten simultaneous calls open one browser and at most 3 Gemini pages, but the last ones can time out if Gemini is slow.
+At most 3 attempts run at once. Other requests wait for a free place, and that wait counts towards their 90 s. So ten simultaneous calls to one site open one browser and at most 3 pages, but the last ones can time out if the site is slow.
 
 ### Where a proxy or country would plug in
 
-The service uses no proxy today. Both places are in `app/gemini/scraper.py`:
+The service uses no proxy today. Both places are in `app/base_scraper.py`, so they would work for both sites:
 
 - **One proxy for all requests:** in `launch_browser()`, the only place with browser settings.
   ```python
-  chromium.launch(headless=True, proxy={"server": "http://proxy.example:8080"})
+  chromium.launch(headless=self.HEADLESS, proxy={"server": "http://proxy.example:8080"})
   ```
-- **A country per request:** in `ask()`, where each attempt opens its own session. All requests share one browser, so the country has to be chosen here. A new request field, such as `geo_location: "US"`, would pick the proxy.
+- **A country per request:** in `ask()`, where each attempt opens its own session. All requests to a site share one browser, so the country has to be chosen here. A new request field, such as `geo_location: "US"`, would pick the proxy.
   ```python
   browser.new_context(locale="en-US", proxy={"server": "http://us.proxy.example:8080"})
   ```
@@ -138,6 +139,14 @@ I have not tested either one, because I have no proxy.
 
 Gemini also puts small source buttons next to some sentences. Those are buttons, not links, so they are not in the list.
 
+### ChatGPT as a second target
+
+`"source": "chatgpt"` asks ChatGPT, also signed out. It returns the same fields and the same errors.
+
+- **Shared code:** two parent classes do the work for both sites. `BaseScraper` runs one attempt and detects blocks. `BasePage` sends the prompt and reads the answer. Each site only fills in what is different, such as its address and selectors.
+- **A visible browser:** a hidden browser got a "Verify you are human" page, and a visible one did not. The service does not click that checkbox or disguise the browser. If the page appears, the answer is `TARGET_BLOCKED`.
+- **What that costs:** a window opens for each ChatGPT attempt, so the computer needs a screen. A server without one would need a virtual screen, which I have not tried. Gemini stays hidden and does not need it.
+
 ## How it works
 
 | File | Job |
@@ -145,23 +154,25 @@ Gemini also puts small source buttons next to some sentences. Those are buttons,
 | `app/main.py` | The endpoint, request validation and JSON responses |
 | `app/retry.py` | Attempts, waits, the 90 s limit and the limit of 3 at once |
 | `app/errors.py` | Every error code, its HTTP status and whether it is retryable |
-| `app/gemini/scraper.py` | One attempt from start to finish, and block detection |
-| `app/gemini/base_page.py` | The steps both Gemini page designs share |
-| `app/gemini/old_page.py`, `new_page.py` | What differs between the two designs |
+| `app/base_scraper.py` | One attempt from start to finish, and block detection, for every site |
+| `app/base_page.py` | Sending the prompt and reading the answer, for every page |
+| `app/gemini/scraper.py`, `app/chatgpt/scraper.py` | The settings of each site |
+| `app/gemini/old_page.py`, `new_page.py` | What differs between Gemini's two designs |
+| `app/chatgpt/page.py` | What differs on the ChatGPT page |
 
-All requests share one browser. Each attempt gets its own fresh session, like a new private window: no cookies, no history, signed out.
+All requests to one site share one browser, which starts at the first request. Each attempt gets its own fresh session, like a new private window: no cookies, no history, signed out.
 
 ## Choices
 
-- **Gemini, not ChatGPT:** a manual check showed that signed-out chat works on Gemini. From what I read, signed-out ChatGPT adds several token steps and Cloudflare checks that often stop automated browsers. I did not test that myself.
-- **A browser, not direct requests:** every message to Gemini carries a `botguardResponse`, an anti-bot token made by Google's JavaScript in the page. A plain HTTP client can't produce it. In a real browser, the page makes it by itself.
+- **Gemini first:** a manual check showed that signed-out chat works on Gemini, and I had read that ChatGPT often stops automated browsers. My first ChatGPT attempt was indeed blocked, but a visible browser got through.
+- **A browser, not direct requests:** every message to Gemini carries a `botguardResponse`, an anti-bot token made by Google's JavaScript in the page. A plain HTTP client can't produce it. In a real browser, the page makes it by itself. ChatGPT's page also gets its own tokens before it sends a prompt.
 - **Reading the page, not the network:** the address of the chat request differed between sessions, so what the user sees is the steadier source.
 - **Python and Playwright:** Playwright waits for elements by itself, supports async, and makes fresh sessions cheap.
-- **FastAPI and async:** a request spends most of its time waiting for Gemini. With async, the service handles other requests meanwhile, and it can cancel one cleanly when its time is up.
+- **FastAPI and async:** a request spends most of its time waiting for the site. With async, the service handles other requests meanwhile, and it can cancel one cleanly when its time is up.
 
 ## Investigation log
 
-### What I found on the site
+### What I found on Gemini
 
 I first asked a question by hand in a private window, signed out, with DevTools open.
 
@@ -169,6 +180,14 @@ I first asked a question by hand in a private window, signed out, with DevTools 
 - **How the answer arrives:** it streams in piece by piece. From how the protocol works, it comes through the long-lived `GET`. DevTools could not show that response body, so I have not seen the raw format.
 - **Session and cookies:** the only cookie was `NID`, an anonymous one. There was no account cookie.
 - **Signed-out experience:** the request asked for the Flash-Lite model. The page invites you to sign in to create images and connect Google apps.
+
+### What I found on ChatGPT
+
+- **Network calls:** the page first calls `/unauth-mweb/sentinel/chat-requirements` (`prepare`, then `finalize`) to get tokens, and then sends the prompt to `/unauth-mweb/conversation/updates`.
+- **How the answer arrives:** in the response of that last call, as a stream with one JSON object per line.
+- **Session and cookies:** ChatGPT and Cloudflare set anonymous ones, such as `oai-did` and `__cf_bm`. There was no account.
+- **Signed-out experience:** creating images, deep research and adding files ask you to log in.
+- **Finished answer:** the page adds `data-message-complete` to the answer, so the service waits for that.
 
 ### What did not work, and what I changed
 
@@ -179,35 +198,38 @@ I first asked a question by hand in a private window, signed out, with DevTools 
 5. **The chat address changed.** By hand I saw `/v1/executeGraphqlStream`; in Playwright it was `/v1/processSession` on the same host. The service watches the host, not the path, for 403, 429 and 5xx.
 6. **Long answers could have been cut short.** On the old design, I treated an answer as finished when its text stopped changing for 2 s. While reviewing the code I saw that a longer pause would cut it off. The service now first waits for the "Stop response" button to disappear.
 7. **Button labels leaked into the answer.** A long answer ended with `prompt_suggestion` and `Yes`, from a suggestion button placed inside it. Gemini marks those blocks with `data-hide-from-message-actions`, so the service removes them before reading the text. Later I asked for a code block and for sources, and found more: icon names such as `content_copy` on code blocks (new design), and source labels and suggestions (old design). Each page class now lists the elements that are not part of the answer, and the service removes them all.
+8. **ChatGPT blocked the hidden browser.** I opened `chatgpt.com` in the same hidden browser as Gemini. Cloudflare answered with HTTP 403 and a "Verify you are human" checkbox. Minutes later, on the same network, the same browser with a visible window got the chat and an answer. ChatGPT therefore runs in a visible browser.
 
 ### Blocks I met
 
-I never got a 403, a 429 or a challenge page. What I met was quieter: after many automated sessions from one network, Gemini accepted prompts but stopped answering, even short ones. The live service returned `TARGET_TIMEOUT` for both of my test questions.
+**ChatGPT: a challenge page.** The hidden browser got HTTP 403 with the header `cf-mitigated: challenge`. The words "Verify you are human" were inside a separate frame, so they were not in the page's text. The status code revealed this block; the text check alone would have missed it.
+
+**Gemini: silence.** I never got a 403, a 429 or a challenge page there. What I met was quieter: after many automated sessions from one network, Gemini accepted prompts but stopped answering, even short ones. The live service returned `TARGET_TIMEOUT` for both of my test questions.
 
 I moved to another network, and the same code answered both: the short question on the first attempt, the long one on the second. That suggests Gemini limits by address, but one comparison is not proof.
 
 **How the service detects blocks**
 - **Before sending the prompt:** a redirect to Google's `/sorry/` page, the texts "unusual traffic" or "verify you are human", and HTTP 403, 429 or 5xx.
-- **After sending it:** 403, 429 or 5xx from the chat host, an answer that never starts, and Gemini's own error message.
+- **After sending it:** 403, 429 or 5xx from the chat address, an answer that never starts, and Gemini's own error message.
 
-The checks for block pages and refused requests are based on known behaviour and tested with fake responses, because I never met those cases live.
+The checks for block pages and refused requests are based on known behaviour and tested with fake responses, because the ChatGPT 403 is the only one I met live.
 
 ### What I would check first if blocks started at higher volume
 
 1. **The error codes in the log.** Stalls, 403s and 429s point to different causes.
 2. **The address.** Ask the same question by hand from the same network, then from another one. If only the first fails, the address is limited.
 3. **The request rate.** Space requests out and see if answers come back.
-4. **The browser.** Compare a hidden browser with a visible one from the same address.
+4. **The browser.** Compare a hidden browser with a visible one from the same address. For ChatGPT this made the difference.
 
 ## Limitations and next steps
 
 - **Reliability:** Gemini still stalls now and then. Retries recover some requests, but not all.
 - **Long answers on the old design:** I have confirmed a long answer on the new design, but not yet on the old one.
 - **Error wording:** Gemini's own error is recognised by one exact sentence. Other wordings would get through until they are added to the list.
+- **ChatGPT is lightly tested:** I have confirmed three answers with a visible browser, one of them long. It may still show the challenge page at higher volume, and I don't know yet what its own error messages look like.
 - **EU visitors:** Google may show a cookie consent page first. I never saw one, and the service would report it as `TARGET_CHANGED`.
-- **Plain text only:** a table arrives as text with tabs between the columns, and a code block loses its formatting marks. I checked one table (old design) and one code block (new design). Image captions can appear in the text.
+- **Plain text only:** a table arrives as text with tabs between the columns, and a code block loses its formatting marks. I checked one table (old design) and one code block (new design). ChatGPT's tables arrive with extra empty lines between the cells. Image captions can appear in the text.
 
 **What I would do next**
 1. **BONUS: Add a Dockerfile.**
 2. **BONUS: Return more data,** such as markdown and the model name.
-3. **BONUS: Add ChatGPT** as a second scraper, chosen by `source`.

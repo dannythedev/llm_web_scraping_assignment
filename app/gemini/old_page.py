@@ -1,12 +1,12 @@
 """The older Gemini design, whose prompt box is a Quill editor."""
 import asyncio
 
-from app.gemini.base_page import BaseGeminiPage
+from app.base_page import BasePage
 
 QUIET_SECONDS = 2.0
 
 
-class OldGeminiPage(BaseGeminiPage):
+class OldGeminiPage(BasePage):
     PROMPT_BOX = "rich-textarea .ql-editor"
     ANSWER = "message-content"
     # Source labels such as "Python.org", and the block with follow-up suggestions.
