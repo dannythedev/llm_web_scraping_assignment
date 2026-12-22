@@ -1,0 +1,56 @@
+"""The steps that are the same on both Gemini page designs."""
+from playwright.async_api import TimeoutError as PlaywrightTimeout
+from playwright.async_api import expect
+
+from app.errors import ApiError
+
+# Playwright counts time in milliseconds.
+SEND_TIMEOUT_MS = 5_000
+ANSWER_START_TIMEOUT_MS = 25_000
+
+
+class BaseGeminiPage:
+    # Each design fills in its own selectors.
+    PROMPT_BOX = None
+    ANSWER = None
+    # Both designs give the send button the same label.
+    SEND_BUTTON = 'button[aria-label="Send message"]'
+
+    def __init__(self, page):
+        self.page = page  # the Playwright page (browser tab)
+        self.prompt_box = page.locator(self.PROMPT_BOX).first
+        # Every request uses a fresh session with one question, so there is only one answer to read.
+        self.answer = page.locator(self.ANSWER).first
+
+    async def send_prompt(self, prompt):
+        """Type the prompt, click send, and make sure Gemini really accepted it."""
+        await self.prompt_box.fill(prompt)
+
+        # Gemini empties the box when it accepts a prompt, so an empty box proves it was sent.
+        # The first click is sometimes ignored while the page is still loading, so we try twice.
+        for _ in range(2):
+            try:
+                await self.page.locator(self.SEND_BUTTON).click(timeout=SEND_TIMEOUT_MS)
+                await expect(self.prompt_box).to_have_text("", timeout=SEND_TIMEOUT_MS)
+                return
+            except (PlaywrightTimeout, AssertionError):  # expect() raises AssertionError when it fails
+                continue
+        raise ApiError("TARGET_ERROR", "Gemini did not accept the prompt.")
+
+    async def wait_for_answer(self):
+        """Return the finished answer text."""
+        await self.wait_for_answer_to_start()
+        await self.wait_until_finished()
+        return (await self.answer.inner_text()).strip()
+
+    async def wait_for_answer_to_start(self):
+        """Wait for the first words. Gemini sometimes accepts a prompt and then never answers."""
+        try:
+            await self.answer.wait_for(state="visible", timeout=ANSWER_START_TIMEOUT_MS)
+        except PlaywrightTimeout:
+            raise ApiError("TARGET_TIMEOUT", "Gemini accepted the prompt but did not start answering.")
+
+    async def wait_until_finished(self):
+        """Each design signals "finished" in its own way, so each page class writes its own version.
+        They wait with timeout=0 (no limit), because the 90 s limit in retry.py stops them if needed."""
+        raise NotImplementedError
