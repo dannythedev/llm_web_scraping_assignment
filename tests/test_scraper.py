@@ -18,10 +18,11 @@ both_sites = pytest.mark.parametrize("scraper_class", [GeminiScraper, ChatGPTScr
 class FakePage:
     """Stands in for a Playwright page. It has only the parts that block detection uses."""
 
-    def __init__(self, status, url, text):
+    def __init__(self, status, url, text, title=""):
         self.status = status
         self.url = url
         self.text = text
+        self.page_title = title
 
     async def goto(self, url, **options):
         return self  # the scraper only reads .status from the response
@@ -31,6 +32,9 @@ class FakePage:
 
     async def inner_text(self):
         return self.text
+
+    async def title(self):
+        return self.page_title
 
 
 class FakeContext:
@@ -118,6 +122,32 @@ def test_refused_chat_request_is_the_reported_cause(monkeypatch, scraper_class):
         asyncio.run(scraper.ask("Hi"))
 
     assert caught.value.code == "TARGET_RATE_LIMITED"  # the real cause, not TARGET_TIMEOUT
+
+
+@both_sites
+def test_challenge_is_recognised_by_its_title(scraper_class):
+    # Cloudflare's text is in a separate frame, so the page itself looks empty.
+    context = FakeContext(FakePage(200, SITE, "", title="Just a moment..."))
+
+    with pytest.raises(ApiError) as caught:
+        asyncio.run(scraper_class().get_answer(context, "Hi"))
+
+    assert caught.value.code == "TARGET_BLOCKED"
+
+
+@both_sites
+def test_browser_that_cannot_start_is_explained(monkeypatch, scraper_class):
+    async def fake_launch():
+        raise PlaywrightError("BrowserType.launch: Executable doesn't exist")
+
+    scraper = scraper_class()
+    monkeypatch.setattr(scraper, "launch_browser", fake_launch)
+
+    with pytest.raises(ApiError) as caught:
+        asyncio.run(scraper.ask("Hi"))
+
+    assert caught.value.code == "INTERNAL_ERROR"
+    assert "Executable doesn't exist" in caught.value.message  # the cause, not a generic text
 
 
 @pytest.mark.parametrize("name", ["ERR_CONNECTION_RESET", "ERR_CONNECTION_TIMED_OUT", "ERR_NETWORK_CHANGED"])

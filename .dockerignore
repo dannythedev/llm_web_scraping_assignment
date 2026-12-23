@@ -1,0 +1,5 @@
+# Leave everything out of the image, except what the service needs.
+*
+!app
+!requirements.txt
+**/__pycache__

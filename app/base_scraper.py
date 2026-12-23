@@ -15,6 +15,8 @@ PROMPT_BOX_TIMEOUT_MS = 20_000
 
 # Text shown on block pages (lower case, because we compare in lower case).
 BLOCK_TEXTS = ("unusual traffic", "verify you are human")
+# Title of Cloudflare's challenge page. Its text sits in a separate frame, where BLOCK_TEXTS can't see it.
+BLOCK_TITLE = "just a moment"
 # Browser network errors that are usually temporary, so trying again can help.
 # "ERR_CONNECTION_" matches a whole family: reset, closed, refused, timed out and so on.
 CONNECTION_ERRORS = (
@@ -56,7 +58,11 @@ class BaseScraper:
         # The lock lets one request in at a time, so two requests can't both start a new browser.
         async with self.browser_lock:
             if self.browser is None or not self.browser.is_connected():
-                self.browser = await self.launch_browser()
+                try:
+                    self.browser = await self.launch_browser()
+                except PlaywrightError as error:
+                    # For example: the browser is not installed, or there is no screen for a visible one.
+                    raise explain_playwright_error(error)
             return self.browser
 
     async def ask(self, prompt):
@@ -127,8 +133,9 @@ async def check_for_block(tab):
     if "/sorry/" in tab.url:
         raise ApiError("TARGET_BLOCKED", "Google redirected us to its block page.")
 
+    title = (await tab.title()).lower()
     page_text = (await tab.locator("body").inner_text()).lower()
-    if any(text in page_text for text in BLOCK_TEXTS):
+    if BLOCK_TITLE in title or any(text in page_text for text in BLOCK_TEXTS):
         raise ApiError("TARGET_BLOCKED", "The site showed a verification page instead of the chat.")
 
 
