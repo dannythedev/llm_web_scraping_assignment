@@ -168,13 +168,15 @@ I first asked a question by hand in a private window, signed out, with DevTools 
 
 **ChatGPT: a challenge page.** The hidden browser got HTTP 403 with the header `cf-mitigated: challenge`. The words "Verify you are human" were inside a separate frame, so they were not in the page's text. The status code revealed this block; the text check alone would have missed it. The service now also checks the page title, "Just a moment...".
 
+**What solved it:** the same browser with a visible window got the chat, so ChatGPT runs in a visible browser. The service does not click the human check or disguise the browser.
+
 **Gemini: silence.** I never got a 403, a 429 or a challenge page there. What I met was quieter: after many automated sessions from one network, Gemini accepted prompts but stopped answering, even short ones. The live service returned `TARGET_TIMEOUT` for both of my test questions.
 
-I moved to another network, and the same code answered both: the short question on the first attempt, the long one on the second. That suggests Gemini limits by address, but one comparison is not proof.
+**What I tested:** to see whether the code or the address was the cause, I ran the same code from a different network. Both questions were answered: the short one on the first attempt, the long one on the second. This points to a limit by address, which a proxy should get around. I would confirm it with more comparisons.
 
 **How the service detects blocks**
 - **Before sending the prompt:** a redirect to Google's `/sorry/` page, the texts "unusual traffic" or "verify you are human", the title "Just a moment...", and HTTP 403, 429 or 5xx.
-- **After sending it:** 403, 429 or 5xx from the chat address, an answer that never starts, and Gemini's own error message.
+- **After sending it:** 403, 429 or 5xx from the chat requests (for ChatGPT, also the token requests), an answer that never starts, and Gemini's own error message.
 
 The checks for block pages and refused requests are based on known behaviour and tested with fake responses, because the ChatGPT 403 is the only one I met live.
 
