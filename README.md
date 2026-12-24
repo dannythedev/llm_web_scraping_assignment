@@ -127,88 +127,90 @@ All requests to one site share one browser, which starts at the first request. E
 
 ## Choices
 
-- **Gemini first:** a manual check showed that signed-out chat works on Gemini, and I had read that ChatGPT often stops automated browsers.
-- **A browser, not direct requests:** every message to Gemini carries a `botguardResponse`, an anti-bot token made by Google's JavaScript in the page. A plain HTTP client can't produce it. In a real browser, the page makes it by itself. ChatGPT's page also gets its own tokens before it sends a prompt.
-- **Reading the page, not the network:** the address of the chat request differed between sessions, so what the user sees is the steadier source.
-- **Python:** it has strong support for scraping and browser automation, and the code stays short and readable. I also have previous experience with web scraping as a backend engineer.
-- **Playwright:** it waits for elements by itself, supports async, and makes fresh sessions cheap.
-- **FastAPI and async:** a request spends most of its time waiting for the site. With async, the service handles other requests meanwhile, and it can cancel one cleanly when its time is up.
+**Why a browser and not direct requests?** Every message to Gemini carries a `botguardResponse`, an anti-bot token that Google's JavaScript creates in the page. A plain HTTP client can't produce it, but in a real browser the page does it for me. ChatGPT's page also collects its own tokens before it sends a prompt.
+
+**Why read the page and not the network?** The address of Gemini's chat request differed between sessions. What the user sees on the page is the steadier source.
+
+**Why Python, Playwright and FastAPI?** Python has strong support for scraping, and I have worked with web scraping before as a backend engineer. Playwright waits for elements by itself, supports async, and makes a fresh session cheap. FastAPI is async too, which fits a service that spends most of its time waiting for a website: it can handle other requests meanwhile, and cancel one cleanly when its time is up.
 
 ## Investigation log
 
 ### What I found on Gemini
 
-I first asked a question by hand in a private window, signed out, with DevTools open.
+I started by hand: a private window, signed out, with DevTools open, and one simple question.
 
-- **Network calls:** the chat goes to `geminiweb-pa.clients6.google.com`, over Google's WebChannel protocol. One question took six requests: open a channel, open a long-lived `GET`, start a session, send the prompt, disconnect, and close.
-- **How the answer arrives:** it streams in piece by piece. From how the protocol works, it comes through the long-lived `GET`. DevTools could not show that response body, so I have not seen the raw format.
-- **Session and cookies:** the only cookie was `NID`, an anonymous one. There was no account cookie.
-- **Signed-out experience:** the page invites you to sign in to create images and connect Google apps.
+The chat goes to `geminiweb-pa.clients6.google.com`, over Google's WebChannel protocol. That one question took six requests: open a channel, open a long-lived `GET`, start a session, send the prompt, disconnect, and close.
+
+The answer streams in piece by piece. From how the protocol works, it comes through the long-lived `GET`, but DevTools couldn't show me that response body, so I haven't seen the raw format.
+
+The only cookie was `NID`, which is anonymous. Signed-out users can chat, but the page asks them to sign in to create images or connect Google apps.
 
 ### What I found on ChatGPT
 
-- **Network calls:** the page first calls `/unauth-mweb/sentinel/chat-requirements` (`prepare`, then `finalize`) to get tokens, and then sends the prompt to `/unauth-mweb/conversation/updates`.
-- **How the answer arrives:** in the response of that last call, as a stream with one JSON object per line.
-- **Session and cookies:** ChatGPT and Cloudflare set anonymous ones, such as `oai-did` and `__cf_bm`. There was no account.
-- **Signed-out experience:** creating images, deep research and adding files ask you to log in.
-- **Finished answer:** the page adds `data-message-complete` to the answer. After a web search, the text can appear up to a second later, so the service waits for both.
+ChatGPT's page first calls `/unauth-mweb/sentinel/chat-requirements` (`prepare`, then `finalize`) to get tokens. Only then does it send the prompt, to `/unauth-mweb/conversation/updates`. The answer comes back in that same response, as a stream with one JSON object per line.
+
+When the answer is done, the page adds `data-message-complete` to it. After a web search, the text can appear up to a second later, so the service waits for both.
+
+ChatGPT and Cloudflare set anonymous cookies, such as `oai-did` and `__cf_bm`. Without an account you can chat, but creating images, deep research and adding files ask you to log in.
 
 ### What did not work, and what I changed
 
-1. **Gemini has two page designs.** My script worked once, then could not find the prompt box. The saved page showed a different design with a different text editor. I wrote one class per design, and the service checks which one it got. A design it doesn't know gives `TARGET_CHANGED`.
-2. **The prompt was typed but not sent.** I pressed Enter right after filling the box, and Gemini ignored it. Gemini empties the box when it accepts a prompt, so I now click "Send message", check that the box is empty, and click once more if it isn't. In one later run the first click was ignored and the second one worked.
-3. **Gemini accepted the prompt and never answered.** The page kept its loading animation, with no error. The service now gives an answer 25 s to start, then tries again in a fresh session.
-4. **Gemini returned its own error as an answer.** The reply was "I seem to be encountering an error. Can I try something else for you?", and the page marked it as a normal finished answer. I found nothing in the page that separates the two, so the service recognises the sentence itself and returns `TARGET_ERROR`.
-5. **The chat address changes.** Gemini uses more than one path on the same host: `/v1/executeGraphqlStream` and `/v1/processSession`. For Gemini, the service therefore watches the host, not the path, for 403, 429 and 5xx.
-6. **Long answers could have been cut short.** On the old design, I treated an answer as finished when its text stopped changing for 2 s. While reviewing the code I saw that a longer pause would cut it off. The service now first waits for the "Stop response" button to disappear.
-7. **Button labels leaked into the answer.** A long answer ended with `prompt_suggestion` and `Yes`, from a suggestion button inside it. Later I found more: icon names such as `content_copy` on code blocks (new design), and source labels and suggestions (old design). Each page class now lists the elements that are not part of the answer, and the service removes them before reading the text.
-8. **ChatGPT blocked the hidden browser.** I opened `chatgpt.com` in the same hidden browser as Gemini. Cloudflare answered with HTTP 403 and a "Verify you are human" checkbox. Minutes later, on the same network, the same browser with a visible window got the chat and an answer. ChatGPT therefore runs in a visible browser.
+1. **Gemini has two page designs.** My script worked once, and then it couldn't find the prompt box. I saved the page and saw a different design, with a different text editor. Now there is one class per design, and the service checks which one it got. If it gets a design it doesn't know, it returns `TARGET_CHANGED`.
+2. **The prompt was typed but not sent.** I pressed Enter right after filling the box, and Gemini ignored it. Gemini empties the box when it accepts a prompt, so I now click "Send message", check that the box is empty, and click once more if it isn't. In one later run that second click was needed, and it worked.
+3. **Gemini accepted the prompt and never answered.** The loading animation just kept going, with no error. The service now gives an answer 25 s to start, and then tries again in a fresh session.
+4. **Gemini returned its own error as an answer.** It replied "I seem to be encountering an error. Can I try something else for you?", and the page marked that as a normal finished answer. I found nothing in the page that tells the two apart, so the service looks for that exact sentence and returns `TARGET_ERROR`.
+5. **The chat address changes.** Gemini uses more than one path on the same host: `/v1/executeGraphqlStream` and `/v1/processSession`. So for Gemini I watch the host, not the path, for 403, 429 and 5xx.
+6. **Long answers could have been cut short.** On the old design, I treated an answer as finished once its text stopped changing for 2 s. While reviewing the code I realised that a longer pause would cut it off. The service now waits for the "Stop response" button to disappear first.
+7. **Button labels leaked into the answer.** A long answer ended with `prompt_suggestion` and `Yes`, which came from a suggestion button inside it. Then I found more: icon names such as `content_copy` on code blocks (new design), and source labels and suggestions (old design). Each page class now lists what isn't part of the answer, and the service removes it before reading the text.
+8. **ChatGPT blocked the hidden browser.** I opened `chatgpt.com` in the same hidden browser I used for Gemini, and Cloudflare answered with HTTP 403 and a "Verify you are human" checkbox. Minutes later, on the same network, the same browser with a visible window got the chat and an answer. So ChatGPT runs in a visible browser.
 9. **ChatGPT said "finished" before the text was there.** Questions that needed a web search often came back empty, while simple ones worked. I watched the page and saw the finished mark appear up to a second before the text. The service now waits for the mark, and then up to 5 s for the text.
 
 ### Blocks I met
 
-**ChatGPT: a challenge page.** The hidden browser got HTTP 403 with the header `cf-mitigated: challenge`. The words "Verify you are human" were inside a separate frame, so they were not in the page's text. The status code revealed this block; the text check alone would have missed it. The service now also checks the page title, "Just a moment...".
+**ChatGPT showed a challenge page.** The hidden browser got HTTP 403 with the header `cf-mitigated: challenge`. The words "Verify you are human" were inside a separate frame, so they weren't in the page's text, and my text check alone would have missed them. The status code gave it away. I now also check the page title, "Just a moment...".
 
-**What solved it:** the same browser with a visible window got the chat, so ChatGPT runs in a visible browser. The service does not click the human check or disguise the browser.
+Running the same browser with a visible window solved it. The service doesn't click the human check or disguise the browser.
 
-**Gemini: silence.** I never got a 403, a 429 or a challenge page there. What I met was quieter: after many automated sessions from one network, Gemini accepted prompts but stopped answering, even short ones. The live service returned `TARGET_TIMEOUT` for both of my test questions.
+**Gemini went silent.** I never got a 403, a 429 or a challenge page there. But after many automated sessions from one network, it accepted prompts and stopped answering, even short ones. The live service returned `TARGET_TIMEOUT` for both of my test questions.
 
-**What I tested:** to see whether the code or the address was the cause, I ran the same code from a different network. Both questions were answered: the short one on the first attempt, the long one on the second. This points to a limit by address, which a proxy should get around. I would confirm it with more comparisons.
+Trying from a different network, as expected, solved it. This points to a limit by address, which a proxy should get around. I would confirm it with more comparisons.
 
 **How the service detects blocks**
-- **Before sending the prompt:** a redirect to Google's `/sorry/` page, the texts "unusual traffic" or "verify you are human", the title "Just a moment...", and HTTP 403, 429 or 5xx.
-- **After sending it:** 403, 429 or 5xx from the chat requests (for ChatGPT, also the token requests), an answer that never starts, and Gemini's own error message.
+- **Before sending the prompt**, it looks for a redirect to Google's `/sorry/` page, the texts "unusual traffic" or "verify you are human", the title "Just a moment...", and HTTP 403, 429 or 5xx.
+- **After sending it**, it looks for 403, 429 or 5xx from the chat requests (for ChatGPT, also the token requests), an answer that never starts, and Gemini's own error message.
 
-The checks for block pages and refused requests are based on known behaviour and tested with fake responses, because the ChatGPT 403 is the only one I met live.
+The ChatGPT 403 is the only one of these refusals I met live. The other checks for block pages and refused requests are based on known behaviour and tested with fake responses.
 
 ### What I would check first if blocks started at higher volume
 
 1. **The error codes in the log.** Stalls, 403s and 429s point to different causes.
-2. **The address.** Ask the same question by hand from the same network, then from another one. If only the first fails, the address is limited.
-3. **The request rate.** Space requests out and see if answers come back.
-4. **The browser.** Compare a hidden browser with a visible one from the same address.
+2. **The address.** I'd ask the same question by hand from the same network, then from another one. If only the first fails, the address is limited.
+3. **The request rate.** I'd space the requests out and see if answers come back.
+4. **The browser.** I'd compare a hidden browser with a visible one from the same address.
 
 ## Limitations and next steps
 
-- **Reliability:** Gemini still stalls now and then. Retries recover some requests, but not all.
-- **Long answers on the old design:** I have confirmed a long answer on the new design, but not yet on the old one. Gemini chooses which design to show, so I can't ask for the old one. Next, I would test it on a local copy of the page that writes slowly and pauses, and then confirm it live.
-- **Error wording:** Gemini's own error is recognised by one exact sentence. Other wordings would get through until they are added to the list.
-- **ChatGPT is lightly tested:** I have only asked it a handful of questions, one of them long. It may still show the challenge page at higher volume, and I don't know yet what its own error messages look like.
-- **EU visitors:** Google may show a cookie consent page first. I never saw one, and the service would report it as `TARGET_CHANGED`.
-- **Plain text only:** a table arrives as text with tabs between the columns, and a code block loses its formatting marks. I checked one table (old design) and one code block (new design). ChatGPT's tables arrive with extra empty lines between the cells. Image captions can appear in the text.
+**1. Gemini still stalls now and then**
+- **Limitation:** Retries recover some requests, but not all. I suspect a limit by address, but haven't proved it.
+- **Next step:** Try a real proxy, to check whether the address is the cause.
 
-**What I would do next**
-1. **Test at higher volume.** Send more questions to both sites, slowly at first, to see when blocks start and which kind.
-2. **Collect more error wordings,** especially ChatGPT's, so that no error message can pass as an answer.
-3. **Try a real proxy,** to check whether Gemini really limits by address.
-4. **Clean up ChatGPT's tables,** which arrive with extra empty lines.
-5. **Return markdown as well,** so tables and code blocks keep their formatting.
+**2. Error messages can have other wordings**
+- **Limitation:** Gemini sometimes writes its own error as if it were a normal answer. The service recognises the one sentence I have seen, and would return a different one as an answer. I don't know yet what ChatGPT's own error messages look like.
+- **Next step:** Collect more wordings from both sites and add them to the list.
+
+**3. The answer is plain text**
+- **Limitation:** Tables become text with tabs between the columns, code blocks lose their marks, and image captions can appear in the text. ChatGPT's tables also get extra empty lines between the cells. I checked this on only a few answers.
+- **Next step:** Return markdown as well, and clean up ChatGPT's tables.
+
+**4. Higher volume is not tested**
+- **Limitation:** The service answers one question per request, and I tested it with a few dozen questions, not hundreds. More blocks may appear at higher volume.
+- **Next step:** Send more questions to both sites, slowly at first, to see when blocks start and which kind.
 
 ## Bonus
 
 ### Limit on simultaneous requests
 
-Across the whole service, at most 3 attempts run at the same time. Other requests wait for a free place, and that wait counts towards their 90 s. So ten simultaneous calls to one site open one browser and at most 3 pages, but the last ones can time out if the site is slow.
+At most 3 attempts run at the same time across the whole service. The rest wait for a free place, and that wait counts towards their 90 s. So ten simultaneous calls to one site open one browser and at most 3 pages. The downside is that the last ones can time out if the site is slow.
 
 ### Where a proxy or country would plug in
 
@@ -223,7 +225,7 @@ The service uses no proxy today. Both places are in `app/base_scraper.py`, so th
   browser.new_context(locale="en-US", proxy={"server": "http://us.proxy.example:8080"})
   ```
 
-I have not tested either one, because I have no proxy.
+I don't have a proxy, so I haven't tested either one.
 
 ### Links from the answer
 
@@ -242,7 +244,7 @@ Gemini also puts small source buttons next to some sentences. Those are buttons,
 - **Model name:** Gemini's new design asks for "Flash-Lite" in its request, but nothing I saw confirms which model answered. I did not check this on ChatGPT.
 - **Search queries:** I looked for them on Gemini and found none. I did not check this on ChatGPT.
 
-I kept to links because plain text loses the addresses behind them, and they let the caller check the sources.
+I chose to return the links because plain text loses the addresses behind them, and with them the caller can check the sources.
 
 ### ChatGPT as a second target
 
