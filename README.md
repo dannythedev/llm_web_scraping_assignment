@@ -10,6 +10,11 @@ It opens the real page in a browser, types the prompt, waits for the answer to f
 
 ## Setup
 
+```bash
+git clone https://github.com/dannythedev/llm_web_scraping_assignment.git
+cd llm_web_scraping_assignment
+```
+
 You need Python 3.11 or later. I developed and tested it with Python 3.14 on Windows. Run everything from the project root.
 
 **Windows (PowerShell)**
@@ -20,6 +25,8 @@ pip install -r requirements.txt
 playwright install chromium
 python -m uvicorn app.main:app
 ```
+
+If PowerShell blocks `Activate.ps1`, run `Set-ExecutionPolicy -Scope Process Bypass` in the same window and try again. It only affects that window.
 
 **Linux / macOS** (not tested)
 ```bash
@@ -35,6 +42,8 @@ ChatGPT needs a visible browser, so on a computer without a screen use [Docker](
 On Windows, don't add `--reload`: uvicorn then uses an event loop that can't start Playwright's browser.
 
 ## Try it
+
+The service keeps running in its terminal, so open a second one for these commands. You can also open http://localhost:8000/docs and try it by clicking.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/queries \
