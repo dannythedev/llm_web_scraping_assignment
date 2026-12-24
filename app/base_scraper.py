@@ -31,7 +31,7 @@ CONNECTION_ERRORS = (
 class BaseScraper:
     # Each site fills in its own settings.
     URL = None
-    CHAT_URL = None     # start of the address that the chat requests go to
+    CHAT_URLS = ()      # how the addresses of the chat requests start
     PAGES = ()          # the page designs the site can show
     HEADLESS = True     # True: hidden browser, False: visible browser
     ERROR_ANSWERS = ()  # the site's own error messages that look like normal answers
@@ -75,7 +75,7 @@ class BaseScraper:
         chat_statuses = []
 
         def remember_chat_status(response):
-            if response.url.startswith(self.CHAT_URL):
+            if response.url.startswith(self.CHAT_URLS):  # true if any of them matches
                 chat_statuses.append(response.status)
 
         context.on("response", remember_chat_status)

@@ -7,7 +7,7 @@ from app.gemini.old_page import OldGeminiPage
 class GeminiScraper(BaseScraper):
     URL = "https://gemini.google.com/app"
     # The path of the chat requests differs between sessions, so we only give the host.
-    CHAT_URL = "https://geminiweb-pa.clients6.google.com/"
+    CHAT_URLS = ("https://geminiweb-pa.clients6.google.com/",)
     # Gemini serves one of two designs.
     PAGES = (NewGeminiPage, OldGeminiPage)
     # Gemini shows its own failures as if they were normal answers. Add other wordings here if we meet them.

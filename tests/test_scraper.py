@@ -111,7 +111,7 @@ def test_refused_chat_request_is_the_reported_cause(monkeypatch, scraper_class):
 
     async def fake_get_answer(context, prompt):
         # The chat server refuses, and all the page shows is a missing answer.
-        context.report_response(SimpleNamespace(url=scraper_class.CHAT_URL, status=429))
+        context.report_response(SimpleNamespace(url=scraper_class.CHAT_URLS[0], status=429))
         raise ApiError("TARGET_TIMEOUT", "no answer")
 
     scraper = scraper_class()
