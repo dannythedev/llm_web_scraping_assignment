@@ -1,7 +1,11 @@
 """The signed-out ChatGPT page."""
+import re
+
 from playwright.async_api import expect
 
 from app.base_page import SEND_TIMEOUT_MS, BasePage
+
+TEXT_TIMEOUT_MS = 5_000
 
 
 class ChatGPTPage(BasePage):
@@ -17,3 +21,6 @@ class ChatGPTPage(BasePage):
     async def wait_until_finished(self):
         """ChatGPT adds data-message-complete to the answer when it is done."""
         await self.page.locator(self.FINISHED).first.wait_for(timeout=0)
+        # After a web search, the text appears up to a second after that mark, so wait for it too.
+        # \S means "any character that is not a space", so this waits until the answer is not empty.
+        await self.answer.filter(has_text=re.compile(r"\S")).wait_for(timeout=TEXT_TIMEOUT_MS)

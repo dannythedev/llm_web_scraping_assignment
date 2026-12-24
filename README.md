@@ -151,7 +151,7 @@ I first asked a question by hand in a private window, signed out, with DevTools 
 - **How the answer arrives:** in the response of that last call, as a stream with one JSON object per line.
 - **Session and cookies:** ChatGPT and Cloudflare set anonymous ones, such as `oai-did` and `__cf_bm`. There was no account.
 - **Signed-out experience:** creating images, deep research and adding files ask you to log in.
-- **Finished answer:** the page adds `data-message-complete` to the answer, so the service waits for that.
+- **Finished answer:** the page adds `data-message-complete` to the answer. After a web search, the text can appear up to a second later, so the service waits for both.
 
 ### What did not work, and what I changed
 
@@ -163,6 +163,7 @@ I first asked a question by hand in a private window, signed out, with DevTools 
 6. **Long answers could have been cut short.** On the old design, I treated an answer as finished when its text stopped changing for 2 s. While reviewing the code I saw that a longer pause would cut it off. The service now first waits for the "Stop response" button to disappear.
 7. **Button labels leaked into the answer.** A long answer ended with `prompt_suggestion` and `Yes`, from a suggestion button inside it. Later I found more: icon names such as `content_copy` on code blocks (new design), and source labels and suggestions (old design). Each page class now lists the elements that are not part of the answer, and the service removes them before reading the text.
 8. **ChatGPT blocked the hidden browser.** I opened `chatgpt.com` in the same hidden browser as Gemini. Cloudflare answered with HTTP 403 and a "Verify you are human" checkbox. Minutes later, on the same network, the same browser with a visible window got the chat and an answer. ChatGPT therefore runs in a visible browser.
+9. **ChatGPT said "finished" before the text was there.** Questions that needed a web search often came back empty, while simple ones worked. I watched the page and saw the finished mark appear up to a second before the text. The service now waits for the mark, and then up to 5 s for the text.
 
 ### Blocks I met
 

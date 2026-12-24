@@ -6,6 +6,7 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 
 from app.base_scraper import explain_playwright_error
+from app.chatgpt.page import ChatGPTPage
 from app.chatgpt.scraper import ChatGPTScraper
 from app.errors import ApiError
 from app.gemini.scraper import GeminiScraper
@@ -88,6 +89,34 @@ def test_bad_answer_is_an_error(monkeypatch, answer):
         asyncio.run(gemini.get_answer(FakeContext(FakePage(200, SITE, "")), "Hi"))
 
     assert caught.value.code == "TARGET_ERROR"
+
+
+def test_chatgpt_text_that_arrives_after_the_finished_mark_is_not_missed():
+    class LateTextPage:
+        """Stands in for the tab and everything on it. The answer is marked finished, but still empty."""
+        text = ""
+
+        @property
+        def first(self):
+            return self
+
+        def locator(self, selector):
+            return self
+
+        def filter(self, has_text):
+            self.text = "Paris."  # waiting for text gives it the time to appear
+            return self
+
+        async def wait_for(self, **options):
+            pass
+
+        async def evaluate_all(self, script):
+            pass
+
+        async def inner_text(self):
+            return self.text
+
+    assert asyncio.run(ChatGPTPage(LateTextPage()).wait_for_answer()) == "Paris."
 
 
 @both_sites
